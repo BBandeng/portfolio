@@ -5,6 +5,22 @@ import { RoundedBoxGeometry } from 'https://esm.sh/three@0.170.0/examples/jsm/ge
 import { ConvexGeometry } from 'https://esm.sh/three@0.170.0/examples/jsm/geometries/ConvexGeometry.js';
 import { GLTFLoader } from 'https://esm.sh/three@0.170.0/examples/jsm/loaders/GLTFLoader.js';
 
+// 核显（Intel / 无型号的 Radeon / 软件渲染 / 手机 GPU）时 3D 页降低渲染分辨率；?gpu=low|high 可强制
+const LOWGPU = (() => {
+  const q = new URLSearchParams(location.search).get('gpu'); if (q === 'low' || q === 'high') return q === 'low';
+  try {
+    const g = document.createElement('canvas').getContext('webgl'); if (!g) return true;
+    const e = g.getExtension('WEBGL_debug_renderer_info'), r = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER));
+    g.getExtension('WEBGL_lose_context')?.loseContext(); window.__gpuName = r;
+    if (/SwiftShader|llvmpipe|Basic Render|Mali|Adreno|PowerVR/i.test(r)) return true;
+    if (/Intel/i.test(r) && !/\bArc\b/i.test(r)) return true;
+    if (/Radeon\(TM\) Graphics|Radeon Graphics|Vega \d+ Graphics/i.test(r)) return true;
+  } catch (e) {}
+  return false;
+})();
+const GQ = LOWGPU ? 1 : Infinity;     // 像素比上限
+window.__gpu = { low: LOWGPU, cap: GQ };
+
 const CFG = Object.assign({
   model: 'room.glb',
   marker: '.room1-here',
@@ -390,7 +406,7 @@ function start() {
 
   function resize() {
     W = window.innerWidth; H = window.innerHeight; S = Math.min(W, H);
-    rtScale = Math.min(1.75, Math.max(1, window.devicePixelRatio || 1));
+    rtScale = Math.min(1.75, GQ, Math.max(1, window.devicePixelRatio || 1));
     renderer.setPixelRatio(rtScale);
     renderer.setSize(W, H);
     const pw = Math.round(W * rtScale), ph = Math.round(H * rtScale);
@@ -3163,7 +3179,7 @@ function p4Rim(i, zone) {                                 // zone 0 上角 1 侧
 // ---- 渲染 ----
 function createP4Stage(box, before, env) {
   const R = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' }), cv = R.domElement; cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:none;pointer-events:none'; box.insertBefore(cv, before || null); R.autoClear = false; R.outputColorSpace = THREE.LinearSRGBColorSpace;
-  let W = 1, H = 1, D = 1, cap = 1.5, live = false, last = 0; const adapt = { n: 0, sum: 0, was: 0, cap: 1.5, done: false };
+  let W = 1, H = 1, D = 1, cap = Math.min(1.5, GQ), live = false, last = 0; const adapt = { n: 0, sum: 0, was: 0, cap: Math.min(1.5, GQ), done: false };
   const rt = new THREE.WebGLRenderTarget(4, 4, { count: 2, depthBuffer: false }), circle = { value: new THREE.Vector4(-9999, -9999, 1, 0) }, uTime = { value: 0 }, uView = { value: new THREE.Vector2(1, 1) };
   const N = 256, nd = new Uint8Array(N * N * 4), noise = (() => {   // 可平铺的噪声：r 通道平滑，g 通道带一层更细的
     let s = 31; const rr = () => (s = (s * 48271) % 2147483647) / 2147483647, lat = (n) => { const a = Array.from({ length: n * n }, rr); return (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), q = (p, r) => a[((r % n + n) % n) * n + (p % n + n) % n]; return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - v) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * v; }; }, A = lat(64), B = lat(128), C = lat(64);
@@ -3623,7 +3639,7 @@ function createPage6(texts, api) {
     if (ready || loading || !src) return;
     loading = Promise.all([src, foeSrc].map((u) => new GLTFLoader().loadAsync(u))).then(([gltf, fg]) => {
       if (!R) {
-        R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.toneMapping = THREE.NeutralToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.domElement.style.cssText = 'position:absolute;inset:0;display:block'; root.prepend(R.domElement);
+        R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.toneMapping = THREE.NeutralToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = LOWGPU ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; R.domElement.style.cssText = 'position:absolute;inset:0;display:block'; root.prepend(R.domElement);
       }
       S = new THREE.Scene(); S.fog = new THREE.Fog(0xbdd3ea, 60, 420); C = new THREE.PerspectiveCamera(50, 1, 0.05, 1200); C.rotation.order = 'YXZ';
       const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 d;void main(){float h=normalize(d).y;vec3 c=h>0.?mix(vec3(.90,.94,.97),mix(vec3(.50,.70,.91),vec3(.33,.55,.86),smoothstep(.2,.8,h)),smoothstep(0.,.25,h)):mix(vec3(.90,.94,.97),vec3(.56,.69,.86),smoothstep(0.,.09,-h));gl_FragColor=vec4(c,1.);}' })); S.add(sky);
@@ -3636,7 +3652,7 @@ function createPage6(texts, api) {
     }).catch((e) => { loading = null; err = true; console.warn('walk', e); });
   }
   const solid = [];
-  function size() { if (!R) return; let D = Math.min(1.75, Math.max(1, window.devicePixelRatio || 1)); if (W * H * D * D > 6e6) D = Math.sqrt(6e6 / (W * H)); R.setPixelRatio(D); R.setSize(W, H); C.aspect = W / H; C.fov = C.aspect > 1.2 ? 2 * Math.atan(0.75 / Math.max(C.aspect, 1.5)) * 360 / TAU : 66; C.updateProjectionMatrix(); for (const n in L) { L[n].foe.resize(W, H, D); L[n].hud.layout(W, H); } }
+  function size() { if (!R) return; let D = Math.min(1.75, GQ, Math.max(1, window.devicePixelRatio || 1)); if (W * H * D * D > 6e6) D = Math.sqrt(6e6 / (W * H)); R.setPixelRatio(D); R.setSize(W, H); C.aspect = W / H; C.fov = C.aspect > 1.2 ? 2 * Math.atan(0.75 / Math.max(C.aspect, 1.5)) * 360 / TAU : 66; C.updateProjectionMatrix(); for (const n in L) { L[n].foe.resize(W, H, D); L[n].hud.layout(W, H); } }
   // 两层是同一个建筑、同一个场景：换层 = 换镜头轨迹、路牌、敌人和界面，另一层的东西整组藏起来
   function use(n) { for (const k in L) if (+k !== n) { const l = L[k]; l.foe.reset(); l.foe.active(false); l.hud.update(1, false); for (const s of l.signs) { s.k = s.v = 0; s.g.visible = false; s.el.disabled = true; s.el.tabIndex = -1; } } lv = n; ({ tracks, signs, foe, hud } = L[n]); foe.active(true); if (city) city.high(n === 2); restart(); }
   function toLevel(n, cx = 0.9, cy = 0.9) { if (!ready || swap || n === lv || foe.busy()) return false; swap = { n, t: 0, cx, cy, got: false }; return true; }
@@ -5377,7 +5393,7 @@ function createFinal(box, { gallery, calm, src, foes, clips, p6, back, forward }
     fragmentShader: 'varying vec3 w,n;' + SKYG + WAVE + 'void main(){vec3 v=normalize(w-cameraPosition),m=normalize(n);if(dot(m,v)>0.)m=-m;float c=clamp(-dot(m,v),0.,1.),f=pow(1.-c,2.6);vec3 r=reflect(v,m);float b=ns(w*.16)*.6+.4;vec3 col=skyc(r,0.)*(.05+.75*f)*vec3(1.,.62,1.05)+mix(vec3(.50,.05,.62),vec3(1.,.22,.50),.5+.5*sin(c*9.+w.y*.07))*(.030+.34*f)*b;col+=vec3(9.,5.,3.)*pow(max(dot(r,SUN),0.),260.);float a=clamp(.05+.42*f,0.,.7);col*=.25+.75*lit(w);col+=vec3(2.,.5,1.6)*front(w)*.5;gl_FragColor=vec4(haze(col/max(a,.05),w)*a,a);}',
   });
   function build({ x, raw }) {
-    R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.toneMapping = THREE.NoToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.autoClear = false; R.domElement.style.cssText = 'position:absolute;inset:0;display:block;width:100%;height:100%'; root.prepend(R.domElement);
+    R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.toneMapping = THREE.NoToneMapping; R.shadowMap.enabled = true; R.shadowMap.type = LOWGPU ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; R.autoClear = false; R.domElement.style.cssText = 'position:absolute;inset:0;display:block;width:100%;height:100%'; root.prepend(R.domElement);
     S = new THREE.Scene(); C = new THREE.PerspectiveCamera(50, 1, 0.08, 4200); C.rotation.order = 'YXZ';
     const sky = new THREE.Mesh(new THREE.SphereGeometry(3800, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}', fragmentShader: 'varying vec3 d;' + SKYG + 'void main(){vec3 v=normalize(d);vec3 c=skyc(v,1.);float st=step(.9972,h31(floor(v*260.)))*smoothstep(.35,.8,v.y);gl_FragColor=vec4(c+st*.5,1.);}' })); sky.frustumCulled = false; S.add(sky);
     const pm = new THREE.PMREMGenerator(R), es = new THREE.Scene(); es.add(sky.clone()); for (const [p, s, c] of [[[0, -30, 0], [200, 1, 200], [0.10, 0.035, 0.06]], [[60, 30, -60], [3, 50, 3], [5, 2.2, 0.7]], [[-70, 10, -40], [40, 1.5, 2], [6, 2.6, 0.8]], [[40, -8, 70], [50, 1.5, 2], [4, 1.5, 0.6]], [[20, 60, 30], [60, 2, 8], [0.9, 0.3, 1.8]]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(...s), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c) })); m.position.set(...p); es.add(m); }
@@ -5444,7 +5460,7 @@ c+=(hs(u*vec2(917.,613.)+fract(uT))-.5)*.035;gl_FragColor=vec4(c,1.);}`, { t: { 
     if (loading || !src) return loading; return loading = load().then(build).then(() => { size(); prog = 0.96; pose(); R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true; render(); ready = true; prog = 1; }).catch((e) => { console.warn('final', e); loading = null; });
   }
   function size() {
-    W = window.innerWidth; H = window.innerHeight; if (!R) return; let D = Math.min(1.5, window.devicePixelRatio || 1); if (W * H * D * D > 3.4e6) D = Math.sqrt(3.4e6 / (W * H)); R.setPixelRatio(D); R.setSize(W, H, false); const w = Math.round(W * D * scale), h = Math.round(H * D * scale), o = { type: THREE.HalfFloatType, depthBuffer: false };
+    W = window.innerWidth; H = window.innerHeight; if (!R) return; let D = Math.min(1.5, GQ, window.devicePixelRatio || 1); if (W * H * D * D > 3.4e6) D = Math.sqrt(3.4e6 / (W * H)); R.setPixelRatio(D); R.setSize(W, H, false); const w = Math.round(W * D * scale), h = Math.round(H * D * scale), o = { type: THREE.HalfFloatType, depthBuffer: false };
     if (hdr) { hdr.dispose(); sk.forEach((x) => x.dispose()); pyr.forEach((p) => { p.a.dispose(); p.b.dispose(); }); } hdr = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }); pyr = []; let a = w, b = h; for (let i = 0; i < 6; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); pyr.push({ a: new THREE.WebGLRenderTarget(a, b, o), b: new THREE.WebGLRenderTarget(a, b, o), w: a, h: b }); } sk = [0, 1].map(() => new THREE.WebGLRenderTarget(pyr[2].w, pyr[2].h, o));
     C.aspect = W / H; baseFov = C.aspect > 1.2 ? 2 * Math.atan(0.75 / Math.max(C.aspect, 1.5)) * 180 / Math.PI : 66; mats.fin.uniforms.asp.value = C.aspect; HC.right = W; HC.top = H; HC.updateProjectionMatrix(); dust.material.uniforms.uP.value = h * 1.1;
     const r = clamp(Math.min(W, H) * 0.058, 24, 64), fs = clamp(H * 0.0175, 12, 22); for (const u of balls) { const row = Math.floor(u.i / 2), rt = u.i % 2; u.r = r; u.x = rt ? W - Math.max(r * 1.9, W * 0.075) : Math.max(r * 1.9, W * 0.065); u.y = H * (0.24 + 0.235 * row); u.el.style.left = u.x + 'px'; u.el.style.top = u.y + 'px'; u.el.style.width = u.el.style.height = r * 2.3 + 'px'; u.tip.style.fontSize = fs + 'px'; u.tip.style.top = u.y - fs * 1.4 + 'px'; u.tip.style.left = u.tip.style.right = ''; u.tip.style[rt ? 'right' : 'left'] = (rt ? W - u.x : u.x) + r * 1.45 + 'px'; }
@@ -5924,7 +5940,7 @@ function createCredits(box, { gallery, calm, items, tvs, back, forward, backThan
   ];
   const BIG = 18;
   function build(gltf) {
-    R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.1; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    R = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); R.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5, GQ)); R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.1; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
     R.domElement.style.cssText = 'position:absolute;inset:0;display:block;width:100%;height:100%'; root.prepend(R.domElement);
     scene = new THREE.Scene(); scene.background = new THREE.Color('#070B16'); scene.fog = new THREE.FogExp2('#0A1224', 0.05);
     cam = new THREE.PerspectiveCamera(36, 1, 0.1, 80); ray = new THREE.Raycaster();
